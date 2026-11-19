@@ -24,9 +24,13 @@ class ContextManager:
         messages = [messages] if not isinstance(messages, list) else messages
         self.messages.extend(messages)
 
-    def compact(self, model: BaseModel, guidance: str | None = None) -> None:
+    def compact(self, model: BaseModel, guidance: str | None = None) -> bool:
+        """Returns False when there is nothing to compact."""
+        if all(m["role"] == "system" for m in self.messages):
+            return False
         guidance = guidance or "Summarise the key parts of this conversation so that another AI can pick it up. Include provenance of what the user and you have done."
-        output_message, _ = model.query([*self.messages, { "role": "user", "content": guidance }], [])
+        output_message, _, _ = model.query([*self.messages, { "role": "user", "content": guidance }], [])
 
         self.reset()
         self.add({ "role": "assistant", "content": output_message })
+        return True
