@@ -10,9 +10,24 @@ class Thinking:
 
 
 @dataclass(frozen=True)
+class ThinkingDelta:
+    """A piece of thinking as it streams in. The full text follows as Thinking."""
+    text: str
+    type: Literal["thinking_delta"] = field(default="thinking_delta", init=False)
+
+
+@dataclass(frozen=True)
 class Message:
+    """The full reply after each model call, with tool calls removed. Can be empty."""
     text: str
     type: Literal["message"] = field(default="message", init=False)
+
+
+@dataclass(frozen=True)
+class MessageDelta:
+    """A piece of the reply as it streams in. The full text, with tool calls removed, follows as Message."""
+    text: str
+    type: Literal["message_delta"] = field(default="message_delta", init=False)
 
 
 @dataclass(frozen=True)
@@ -41,4 +56,4 @@ class TurnEnd:
     type: Literal["turn_end"] = field(default="turn_end", init=False)
 
 
-Event = Thinking | Message | ToolCall | ToolResult | Error | TurnEnd
+Event = Thinking | ThinkingDelta | Message | MessageDelta | ToolCall | ToolResult | Error | TurnEnd

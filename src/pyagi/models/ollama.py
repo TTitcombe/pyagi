@@ -4,10 +4,10 @@ from abc import abstractmethod
 from hashlib import new
 import json
 import re
-from typing import List, Callable
+from typing import List, Callable, Iterator
 import requests
 
-from pyagi.models.base import BaseModel
+from pyagi.models.base import BaseModel, Done, Delta
 from pyagi.types import ToolUse, Message, ToolAttempt, Tool
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
@@ -21,13 +21,8 @@ class OllamaChatModel(BaseModel):
 
     Inserts tools into chat template and extracts tool use on our behalf.
     """
-    def query(self, messages: List[Message], tools: List[Tool]) -> tuple[str, str, List[ToolAttempt]]:
-        return (
-            "",
-            "",
-            []
-            # TODO: get the tools
-        )
+    def stream(self, messages: List[Message], tools: List[Tool]):
+        raise NotImplementedError()
 
 class OllamaDirect(BaseModel):
     def __init__(self, model: str, ollama_url: str = OLLAMA_URL, thinking: bool = False):
@@ -80,7 +75,7 @@ class OllamaDirect(BaseModel):
         prompt += '\n</tools>\n\nInvoke a tool by outputting\n<tool>\n{"tool": tool_name, "parameters": <dict of parameters>}\n</tool>'
         return prompt.strip()
 
-    def query(self, messages: List[Message], tools: List[Tool]) -> tuple[str, str, List[ToolAttempt]]:
+    def stream(self, messages: List[Message], tools: List[Tool]) -> Iterator[Done | Delta]:
         processed_messages = self.add_tool_to_system(messages, tools)
         # print("Sending...")
         # for _m in processed_messages:
@@ -105,24 +100,20 @@ class OllamaDirect(BaseModel):
 
                 line_json = json.loads(line)
 
-                line_message = line_json.get("message", {})
-                line_content = line_message.get("content", "")
-                message += line_content
-                line_thinking = line_message.get("thinking", "")
-                thinking += line_thinking
-
-                err = line_json.get("error", None)
-                if err is not None:
+                if (err := line_json.get("error", None)) is not None:
                     raise Exception(f"Error parsing message: {err}")
+
+                line_message = line_json.get("message", {})
+
+                if line_content := line_message.get("content", ""):
+                    message += line_content
+                    yield Delta(line_content, "content")
+
+                if line_thinking := line_message.get("thinking", ""):
+                    thinking += line_thinking
+                    yield Delta(line_thinking, "thinking")
 
                 if line_json.get("done", False):
                     break
 
-        tool_usage = self.process_tools(message)
-        final_message = self.process_message(message)
-
-        return (
-            final_message,
-            thinking,
-            tool_usage,
-        )
+        yield Done(self.process_message(message), thinking, self.process_tools(message))

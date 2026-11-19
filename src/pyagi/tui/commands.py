@@ -1,4 +1,5 @@
 """Slash commands. These belong to the interface: the agent only ever receives messages for the model."""
+import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable
 
@@ -25,8 +26,8 @@ def clear(chat: "ChatScreen") -> None:
 
 
 def compact(chat: "ChatScreen") -> None:
-    def job() -> None:
-        compacted = chat.session.compact()
+    def job(cancel: threading.Event) -> None:
+        compacted = chat.session.compact(cancel)
         chat.app.call_from_thread(chat.note, "Conversation compacted." if compacted else "Nothing to compact.")
     chat.start(job, "Compacting")
 

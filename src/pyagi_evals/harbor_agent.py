@@ -25,6 +25,7 @@ from harbor.models.agent.context import AgentContext
 
 from pyagi.agent.basic import BasicLoopAgent
 from pyagi.events import Message
+from pyagi.models.base import Cancelled
 from pyagi.models.ollama import OllamaDirect
 from pyagi.tools.calendar import MockCalendar
 from pyagi.tools.email import MockEmail
@@ -40,13 +41,14 @@ WORLD_DIR = "/var/lib/world"
 
 
 def run_task(agent: BasicLoopAgent, instruction: str, stop: threading.Event) -> str:
-    """One user turn. Returns the last assistant message; stops before the next model call once `stop` is set."""
+    """One user turn. Returns the last assistant message; stops mid-reply once `stop` is set."""
     response = ""
-    for event in agent.send(instruction):
-        if isinstance(event, Message):
-            response = event.text
-        if stop.is_set():
-            break
+    try:
+        for event in agent.send(instruction, cancel=stop):
+            if isinstance(event, Message):
+                response = event.text
+    except Cancelled:
+        pass
     return response
 
 
@@ -141,8 +143,8 @@ class PyagiAgent(BaseAgent):
             # logs_dir is mounted at /logs/agent/ in the container, so verifiers can grade the final reply.
             (self.logs_dir / "response.txt").write_text(response)
         finally:
-            # On timeout Harbor cancels this coroutine, but the worker thread can't be cancelled. Stop it after
-            # its current model call so it doesn't keep competing with later trials for Ollama.
+            # On timeout Harbor cancels this coroutine, but the worker thread can't be cancelled. Stop it at its
+            # next streamed token so it doesn't keep competing with later trials for Ollama.
             stop.set()
             messages = agent.context_manager.messages
             (self.logs_dir / "messages.json").write_text(json.dumps(messages, indent=2))

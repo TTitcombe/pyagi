@@ -1,4 +1,5 @@
 """The interface a UI uses. Nothing here knows about terminals; the TUI is one client, a GUI could be another."""
+import threading
 from typing import Any, Iterator
 
 from pyagi.agent.basic import BasicLoopAgent
@@ -21,16 +22,19 @@ class Session:
         self.store = store
         self.agent = build_agent(store.values)
 
-    def send(self, text: str) -> Iterator[Event]:
-        """Blocking: makes model calls as it's iterated. UIs should consume it off their main thread."""
-        return self.agent.send(text)
+    def send(self, text: str, cancel: threading.Event | None = None) -> Iterator[Event]:
+        """Blocking: makes model calls as it's iterated. UIs should consume it off their main thread.
+
+        Set `cancel` to stop: the next check raises pyagi.models.base.Cancelled.
+        """
+        return self.agent.send(text, cancel)
 
     def clear(self) -> None:
         self.agent.clear()
 
-    def compact(self) -> bool:
-        """Returns False when there is nothing to compact."""
-        return self.agent.compact()
+    def compact(self, cancel: threading.Event | None = None) -> bool:
+        """Returns False when there is nothing to compact. Raises Cancelled once `cancel` is set."""
+        return self.agent.compact(cancel)
 
     def settings(self) -> list[SettingView]:
         return [s.view(self.store.values[s.key]) for s in self.store.settings.values()]

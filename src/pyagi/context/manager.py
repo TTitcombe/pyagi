@@ -1,3 +1,5 @@
+import threading
+
 from pyagi.models.base import BaseModel
 from pyagi.types import Message, Tool
 
@@ -24,12 +26,12 @@ class ContextManager:
         messages = [messages] if not isinstance(messages, list) else messages
         self.messages.extend(messages)
 
-    def compact(self, model: BaseModel, guidance: str | None = None) -> bool:
-        """Returns False when there is nothing to compact."""
+    def compact(self, model: BaseModel, guidance: str | None = None, cancel: threading.Event | None = None) -> bool:
+        """Returns False when there is nothing to compact. Raises Cancelled, leaving the context unchanged."""
         if all(m["role"] == "system" for m in self.messages):
             return False
         guidance = guidance or "Summarise the key parts of this conversation so that another AI can pick it up. Include provenance of what the user and you have done."
-        output_message, _, _ = model.query([*self.messages, { "role": "user", "content": guidance }], [])
+        output_message, _, _ = model.query([*self.messages, { "role": "user", "content": guidance }], [], cancel)
 
         self.reset()
         self.add({ "role": "assistant", "content": output_message })

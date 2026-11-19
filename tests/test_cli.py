@@ -7,7 +7,7 @@ from textual.widgets import Markdown
 
 from pyagi import events
 from pyagi.agent.basic import BasicLoopAgent
-from pyagi.models.base import BaseModel
+from pyagi.models.base import BaseModel, Delta, Done
 from pyagi.session import Session
 from pyagi.settings.schema import Select, Toggle
 from pyagi.settings.store import SettingsStore
@@ -23,7 +23,15 @@ class FakeModel(BaseModel):
         super().__init__("fake")
         self.replies = list(replies)
 
-    def query(self, messages, tools):
+    def stream(self, messages, tools):
+        message, thinking, tool_attempts = self.reply()
+        if thinking:
+            yield Delta(thinking, "thinking")
+        if message:
+            yield Delta(message, "content")
+        yield Done(message, thinking, tool_attempts)
+
+    def reply(self):
         return self.replies.pop(0) if self.replies else ("again", "", [{"tool_name": "echo", "inputs": {"x": 1}}])
 
 
@@ -85,10 +93,13 @@ def test_send_runs_tools_then_ends_turn():
     ])
     got = list(agent.send("hi"))
     assert got == [
+        events.ThinkingDelta("hmm"),
+        events.MessageDelta("let me check"),
         events.Thinking("hmm"),
         events.Message("let me check"),
         events.ToolCall("echo", {"x": 1}),
         events.ToolResult("echo", True, '{"x": 1}'),
+        events.MessageDelta("done"),
         events.Message("done"),
         events.TurnEnd(),
     ]
@@ -195,7 +206,7 @@ def test_status_shows_while_working_and_empty_compact_is_reported(tmp_path):
     release = threading.Event()
 
     class SlowModel(FakeModel):
-        def query(self, messages, tools):
+        def reply(self):
             release.wait(5)
             return ("done", "", [])
 
@@ -215,4 +226,107 @@ def test_status_shows_while_working_and_empty_compact_is_reported(tmp_path):
         await pilot.pause()
         assert app.screen.query_one("#status").display is False
     session = make_session(tmp_path)
+    run_app(session, test)
+
+
+# --- streaming and cancel ---
+
+import threading
+
+from textual.widgets import Input
+
+from pyagi.models.base import Cancelled
+
+
+class GatedModel(BaseModel):
+    """Streams "Hel", waits for `gate`, then streams "lo". Records whether its stream was closed."""
+    def __init__(self):
+        super().__init__("gated")
+        self.gate = threading.Event()
+        self.closed = False
+
+    def stream(self, messages, tools):
+        try:
+            yield Delta("Hel", "content")
+            self.gate.wait(5)
+            yield Delta("lo", "content")
+            yield Done("Hello", "", [])
+        finally:
+            self.closed = True
+
+
+def test_cancel_mid_stream_closes_model_stream_and_drops_partial_reply():
+    model = GatedModel()
+    agent = BasicLoopAgent(model, ToolManager())
+    cancel = threading.Event()
+    stream = agent.send("hi", cancel)
+    assert next(stream) == events.MessageDelta("Hel")
+    cancel.set()
+    model.gate.set()
+    with pytest.raises(Cancelled):
+        next(stream)
+    assert model.closed  # closing the stream is what drops Ollama's connection
+    assert [m["role"] for m in agent.context_manager.messages] == ["system", "user"]
+
+
+def test_cancelled_compact_leaves_context_unchanged():
+    agent = make_agent([("summary", "", [])])
+    agent.context_manager.add({"role": "user", "content": "old"})
+    cancel = threading.Event()
+    cancel.set()
+    with pytest.raises(Cancelled):
+        agent.compact(cancel)
+    assert [m["content"] for m in agent.context_manager.messages][-1] == "old"
+
+
+def test_reply_streams_live_and_esc_cancels(tmp_path):
+    model = GatedModel()
+
+    async def test(app, pilot):
+        await pilot.press(*"hi", "enter")
+        for _ in range(50):
+            await pilot.pause(0.02)
+            if app.screen.query(Markdown) and app.screen.query_one(Markdown).source == "Hel":
+                break
+        assert app.screen.query_one(Markdown).source == "Hel"   # visible before the reply finishes
+        await pilot.press("escape")
+        assert "Cancelling" in str(app.screen.query_one("#status-text").render())
+        model.gate.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert "Cancelled." in str(app.screen.query(".note").last().render())
+        assert app.screen.query_one("#prompt", Input).disabled is False
+    session = make_session(tmp_path)
+    session.agent.model = model
+    run_app(session, test)
+    assert [m["role"] for m in session.agent.context_manager.messages] == ["system", "user"]
+
+
+class ToolTagModel(BaseModel):
+    """Step 1 streams raw tool-call text; step 2 answers."""
+    def __init__(self, first_text: str, first_message: str):
+        super().__init__("tooltag")
+        self.steps = [
+            (first_text, Done(first_message, "", [{"tool_name": "echo", "inputs": {}}])),
+            ("ok", Done("ok", "", [])),
+        ]
+
+    def stream(self, messages, tools):
+        text, done = self.steps.pop(0)
+        yield Delta(text, "content")
+        yield Done(done.message, done.thinking, done.tool_attempts)
+
+
+@pytest.mark.parametrize("first_text,first_message,expected", [
+    ('Sure <tool>{"tool": "echo"}</tool>', "Sure", ["Sure", "ok"]),   # streamed tool text replaced by clean text
+    ('<tool>{"tool": "echo"}</tool>', "", ["ok"]),                     # reply that was only a tool call is removed
+])
+def test_final_message_replaces_streamed_text(tmp_path, first_text, first_message, expected):
+    async def test(app, pilot):
+        await pilot.press(*"go", "enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert [m.source for m in app.screen.query(Markdown)] == expected
+    session = make_session(tmp_path)
+    session.agent = BasicLoopAgent(ToolTagModel(first_text, first_message), session.agent.tools)
     run_app(session, test)
