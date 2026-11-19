@@ -1,3 +1,4 @@
+import logging
 import statistics
 from abc import abstractmethod
 from hashlib import new
@@ -10,6 +11,8 @@ from pyagi.models.base import BaseModel
 from pyagi.types import ToolUse, Message, ToolAttempt, Tool
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
+
+logger = logging.getLogger(__name__)
 
 
 class OllamaChatModel(BaseModel):
@@ -49,7 +52,7 @@ class OllamaDirect(BaseModel):
                 #print(f"Got tool: {tool_name} | {tool_params}")
                 tools.append({ "tool_name": tool_name, "inputs": tool_params })
             except Exception as e:
-                print(f"Error parsing tool: {e}")
+                logger.warning("Error parsing tool: %s", e)
 
         return tools
 
@@ -86,23 +89,40 @@ class OllamaDirect(BaseModel):
         payload = {
             "model": self.model,
             "messages": processed_messages,
-            # Ollama streams NDJSON by default, which r.json() can't parse.
-            "stream": False,
+            "stream": True,
             "think": self.thinking,
         }
 
         # A cold model has to be loaded into memory first, which can take a while.
-        r = requests.post(self.ollama_url, json=payload, timeout=300)
-        r.raise_for_status()
+        message: str = ""
+        thinking: str = ""
 
-        output = r.json()
-        new_message: str = output["message"]["content"]
+        with requests.post(self.ollama_url, json=payload, timeout=300, stream=True) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line:
+                    continue
 
-        message = self.process_message(new_message)
-        tool_usage = self.process_tools(new_message)
+                line_json = json.loads(line)
+
+                line_message = line_json.get("message", {})
+                line_content = line_message.get("content", "")
+                message += line_content
+                line_thinking = line_message.get("thinking", "")
+                thinking += line_thinking
+
+                err = line_json.get("error", None)
+                if err is not None:
+                    raise Exception(f"Error parsing message: {err}")
+
+                if line_json.get("done", False):
+                    break
+
+        tool_usage = self.process_tools(message)
+        final_message = self.process_message(message)
 
         return (
-            message,
-            output["message"].get("thinking"),
+            final_message,
+            thinking,
             tool_usage,
         )
