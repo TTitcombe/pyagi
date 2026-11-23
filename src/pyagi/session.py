@@ -1,20 +1,39 @@
 """The interface a UI uses. Nothing here knows about terminals; the TUI is one client, a GUI could be another."""
 import threading
-from typing import Any, Iterator
+from pathlib import Path
+from typing import Any, Callable, Iterator
 
 from pyagi.agent.basic import BasicLoopAgent
 from pyagi.events import Event
 from pyagi.models.ollama import OllamaDirect
 from pyagi.settings.schema import SettingView
 from pyagi.settings.store import SettingsStore
-from pyagi.tools.manager import create_tools
+from pyagi.tools.base import Toolset
+from pyagi.tools.calendar import MockCalendar
+from pyagi.tools.email import MockEmail
+from pyagi.tools.file_io import FileToolset
+from pyagi.tools.manager import ToolManager
+from pyagi.tools.web_search import Websearch
+
+# Name -> builder from settings. Enabled by the "tools.<name>" toggle, configured by "tools.<name>.*".
+TOOLSETS: dict[str, Callable[[dict[str, Any]], Toolset]] = {
+    "files": lambda s: FileToolset(),
+    "email": lambda s: MockEmail(Path(s["tools.email.path"]).expanduser(), s["tools.email.address"]),
+    "calendar": lambda s: MockCalendar(Path(s["tools.calendar.path"]).expanduser(), s["tools.calendar.address"], True),
+    "websearch": lambda s: Websearch(),
+}
+
+
+def build_model(settings: dict[str, Any]) -> OllamaDirect:
+    return OllamaDirect(settings["model"], thinking=settings["thinking"])
 
 
 def build_agent(settings: dict[str, Any]) -> BasicLoopAgent:
-    model = OllamaDirect(settings["model"], thinking=settings["thinking"])
-    # TODO: choose toolsets from the "tools.*" settings.
-    tools = create_tools(file_io=True)
-    return BasicLoopAgent(model, tools)
+    tools = ToolManager()
+    for name, build in TOOLSETS.items():
+        if settings.get(f"tools.{name}"):
+            tools.register(name, build(settings))
+    return BasicLoopAgent(build_model(settings), tools)
 
 
 class Session:
@@ -40,9 +59,27 @@ class Session:
         return [s.view(self.store.values[s.key]) for s in self.store.settings.values()]
 
     def set_setting(self, key: str, value: Any) -> list[SettingView]:
-        """Validate and save, then rebuild the agent so the change applies to the next message."""
+        """Validate, save and apply to the agent, so the change takes effect from the next message.
+
+        Raises ValueError, leaving the old value saved, if the change can't be applied (e.g. a bad path).
+        """
+        previous = self.store.values[key]
         self.store.set(key, value)
-        context = self.agent.context_manager
-        self.agent = build_agent(self.store.values)
-        self.agent.context_manager = context  # keep the conversation across setting changes
+        try:
+            self._apply(key)
+        except Exception as e:
+            self.store.set(key, previous)
+            raise ValueError(f"Couldn't apply {key}: {e}") from e
         return self.settings()
+
+    def _apply(self, key: str) -> None:
+        if not key.startswith("tools."):
+            self.agent.model = build_model(self.store.values)
+            return
+        name = key.split(".")[1]
+        if name not in TOOLSETS:
+            return
+        if self.store.values[f"tools.{name}"]:
+            self.agent.add_toolset(name, TOOLSETS[name](self.store.values))  # built first, so a failure changes nothing
+        else:
+            self.agent.remove_toolset(name)

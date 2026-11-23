@@ -15,7 +15,7 @@ from pyagi.tools.base import Toolset
 from pyagi.tools.manager import ToolManager
 from pyagi.tui.app import PyagiApp
 from pyagi.tui.chat import ChatScreen
-from pyagi.tui.settings import SettingSelect, SettingsScreen
+from pyagi.tui.settings import OptionPicker, SearchSelect, SettingsScreen
 
 
 class FakeModel(BaseModel):
@@ -45,7 +45,7 @@ class Echo(Toolset):
 
 def make_agent(replies, max_steps=6) -> BasicLoopAgent:
     tools = ToolManager()
-    tools.register(Echo())
+    tools.register("echo", Echo())
     return BasicLoopAgent(FakeModel(replies), tools, max_steps=max_steps)
 
 
@@ -175,7 +175,7 @@ def test_settings_keyboard_and_click_save_and_update_header(tmp_path):
         await pilot.press(*"/settings", "enter")
         await pilot.pause()
         assert isinstance(app.screen, SettingsScreen)
-        assert isinstance(app.focused, SettingSelect)
+        assert isinstance(app.focused, SearchSelect)
 
         await pilot.press("right")              # model a -> b without opening the menu
         await pilot.press("down", "space")      # thinking on
@@ -330,3 +330,110 @@ def test_final_message_replaces_streamed_text(tmp_path, first_text, first_messag
     session = make_session(tmp_path)
     session.agent = BasicLoopAgent(ToolTagModel(first_text, first_message), session.agent.tools)
     run_app(session, test)
+
+
+def test_select_opens_searchable_picker(tmp_path):
+    many = ["deepseek-r1:14b", "gpt-oss:20b", "qwen3:14b", "qwen3:8b"]
+    settings = [Select("model", "Model", default="deepseek-r1:14b", options=lambda: many), Toggle("thinking", "Thinking", default=False)]
+
+    async def test(app, pilot):
+        await pilot.press(*"/settings", "enter")
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, OptionPicker)
+        assert app.screen._shown == many
+        await pilot.press(*"QWEN")                      # case-insensitive substring filter
+        await pilot.pause()
+        assert app.screen._shown == ["qwen3:14b", "qwen3:8b"]
+        await pilot.press("down", "enter")              # second match
+        await pilot.pause()
+        assert isinstance(app.screen, SettingsScreen)
+        await pilot.press("enter", "escape")            # reopen, then Esc keeps the value
+        await pilot.pause()
+        assert isinstance(app.screen, SettingsScreen)
+    session = Session(SettingsStore(tmp_path / "settings.json", settings))
+    run_app(session, test)
+    assert session.store.values["model"] == "qwen3:8b"
+
+
+def test_list_models_reads_ollama_tags(monkeypatch):
+    from pyagi.models import ollama
+
+    class Response:
+        def raise_for_status(self): pass
+        def json(self): return {"models": [{"name": "qwen3:8b"}, {"name": "deepseek-r1:14b"}]}
+
+    monkeypatch.setattr(ollama.requests, "get", lambda url, timeout: Response())
+    assert ollama.list_models() == ["deepseek-r1:14b", "qwen3:8b"]
+
+    def unreachable(url, timeout):
+        raise ollama.requests.ConnectionError("refused")
+    monkeypatch.setattr(ollama.requests, "get", unreachable)
+    assert ollama.list_models() == []
+
+
+# --- toolset settings ---
+
+from pyagi.session import TOOLSETS
+from pyagi.settings.schema import SETTINGS as REAL_SETTINGS, Text
+
+EMAIL_SETTINGS = [
+    Select("model", "Model", default="a", options=lambda: ["a", "b"]),
+    Toggle("thinking", "Thinking mode", default=False),
+    Toggle("tools.email", "Email", group="Tools", tab="Email", default=False),
+    Text("tools.email.path", "Mailbox file", tab="Email", default="unused"),
+    Text("tools.email.address", "Your address", tab="Email", default="me@example.com"),
+]
+
+
+def test_every_toolset_toggle_has_a_builder():
+    toggles = {s.key.split(".")[1] for s in REAL_SETTINGS if s.key.startswith("tools.") and s.key.count(".") == 1}
+    assert toggles == set(TOOLSETS)
+
+
+def test_toolset_settings_add_rebuild_and_remove_toolsets(tmp_path):
+    session = Session(SettingsStore(tmp_path / "settings.json", EMAIL_SETTINGS))
+    session.set_setting("tools.email.path", str(tmp_path / "mail.json"))
+    assert "email" not in session.agent.tools.toolsets   # configuring a disabled toolset doesn't enable it
+
+    session.set_setting("tools.email", True)
+    assert (tmp_path / "mail.json").exists() and "email" in session.agent.tools.toolsets
+
+    session.set_setting("tools.email.address", "sam@example.com")
+    assert session.agent.tools.toolsets["email"].user_email == "sam@example.com"
+
+    with pytest.raises(ValueError):
+        session.set_setting("tools.email.path", str(tmp_path / "missing-dir" / "mail.json"))
+    assert session.store.values["tools.email.path"] == str(tmp_path / "mail.json")
+    assert session.agent.tools.toolsets["email"].email_filepath == tmp_path / "mail.json"
+
+    session.set_setting("tools.email", False)
+    assert "email" not in session.agent.tools.toolsets
+
+
+def test_toolset_tab_mirrors_general_toggle_and_saves_text(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json", EMAIL_SETTINGS)
+    store.set("tools.email.path", str(tmp_path / "mail.json"))
+    session = Session(store)
+
+    async def test(app, pilot):
+        await pilot.press(*"/settings", "enter")
+        await pilot.pause()
+        # General: model, thinking, Email toggle. Email tab: Email toggle, path, address.
+        assert [s._keys[f"setting-{i}"] for s in [app.screen] for i in range(6)] == [
+            "model", "thinking", "tools.email", "tools.email", "tools.email.path", "tools.email.address"]
+        await pilot.press("down", "down", "space")        # Email on from General
+        await pilot.pause()
+        assert app.screen.query_one("#setting-3").value is True
+        await pilot.press("up", "up", "up", "right")       # to the tab bar, then the Email tab
+        await pilot.pause()
+        await pilot.press("down", "down", "down")          # past the toggle and path to the address
+        await pilot.pause()
+        assert app.focused.id == "setting-5"
+        app.focused.value = "sam@example.com"
+        await pilot.press("enter")
+        await pilot.pause()
+    run_app(session, test)
+    assert session.store.values["tools.email"] is True
+    assert session.agent.tools.toolsets["email"].user_email == "sam@example.com"

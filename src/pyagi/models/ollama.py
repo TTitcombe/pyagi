@@ -10,9 +10,21 @@ import requests
 from pyagi.models.base import BaseModel, Done, Delta
 from pyagi.types import ToolUse, Message, ToolAttempt, Tool
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
+OLLAMA_HOST = "http://localhost:11434"
+OLLAMA_URL = f"{OLLAMA_HOST}/api/chat"
 
 logger = logging.getLogger(__name__)
+
+
+def list_models(host: str = OLLAMA_HOST) -> list[str]:
+    """Names of the installed models, or [] if Ollama can't be reached."""
+    try:
+        r = requests.get(f"{host}/api/tags", timeout=2)
+        r.raise_for_status()
+    except requests.RequestException as e:
+        logger.warning("Couldn't list Ollama models: %s", e)
+        return []
+    return sorted(m["name"] for m in r.json()["models"])
 
 
 class OllamaChatModel(BaseModel):

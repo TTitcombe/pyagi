@@ -113,9 +113,9 @@ class PyagiAgent(BaseAgent):
         user = world["user"]
 
         tools = ToolManager()
-        tools.register(FileToolset(str(app_dir)))
-        tools.register(MockCalendar(world_dir / "calendar.json", user["email"], False))
-        tools.register(MockEmail(world_dir / "mail.json", user["email"]))
+        tools.register("files", FileToolset(str(app_dir)))
+        tools.register("calendar", MockCalendar(world_dir / "calendar.json", user["email"], False))
+        tools.register("email", MockEmail(world_dir / "mail.json", user["email"]))
 
         system = (
             "You are an agent helping with personal tasks.\n\n"

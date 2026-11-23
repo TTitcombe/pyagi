@@ -1,4 +1,5 @@
 from pyagi.context.manager import ContextManager
+from pyagi.tools.base import Toolset
 from pyagi.tools.manager import ToolManager
 import json
 import threading
@@ -13,6 +14,13 @@ class BaseAgent(ABC):
     def __init__(self, model: BaseModel, tool_manager: ToolManager):
         self.model = model
         self.tools = tool_manager
+
+    def add_toolset(self, name: str, toolset: Toolset) -> None:
+        """Takes effect from the next model call. Replaces any toolset already added under `name`."""
+        self.tools.register(name, toolset)
+
+    def remove_toolset(self, name: str) -> None:
+        self.tools.remove(name)
 
     @abstractmethod
     def send(self, text: str, cancel: threading.Event | None = None) -> Iterator[Event]:
