@@ -29,7 +29,7 @@ class Websearch(Toolset):
             {
                 "tool_name": "search_web",
                 "description": "Make a web search using the Tavily API, returning URL, page title, and content for top, relevant results.",
-                "parameters": {"search_term": "str", "max_results": "int, default 20"}
+                "parameters": {"search_term": "str", "top_n_results": "int, default 20"}
             },
         ]
 
