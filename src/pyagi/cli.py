@@ -13,7 +13,7 @@ def main() -> None:
     home = ensure_home()
     # The TUI owns the terminal, so logs go to a file.
     logging.basicConfig(filename=home / "pyagi.log", level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    load_dotenv()
+    load_dotenv(home / ".env")
     store = SettingsStore(home / "settings.json", SETTINGS)
     PyagiApp(Session(store)).run()
 
