@@ -1,15 +1,30 @@
+import logging
 import statistics
 from abc import abstractmethod
 from hashlib import new
 import json
 import re
-from typing import List, Callable
+from typing import List, Callable, Iterator
 import requests
 
-from pyagi.models.base import BaseModel
+from pyagi.models.base import BaseModel, Done, Delta
 from pyagi.types import ToolUse, Message, ToolAttempt, Tool
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
+OLLAMA_HOST = "http://localhost:11434"
+OLLAMA_URL = f"{OLLAMA_HOST}/api/chat"
+
+logger = logging.getLogger(__name__)
+
+
+def list_models(host: str = OLLAMA_HOST) -> list[str]:
+    """Names of the installed models, or [] if Ollama can't be reached."""
+    try:
+        r = requests.get(f"{host}/api/tags", timeout=2)
+        r.raise_for_status()
+    except requests.RequestException as e:
+        logger.warning("Couldn't list Ollama models: %s", e)
+        return []
+    return sorted(m["name"] for m in r.json()["models"])
 
 
 class OllamaChatModel(BaseModel):
@@ -18,13 +33,8 @@ class OllamaChatModel(BaseModel):
 
     Inserts tools into chat template and extracts tool use on our behalf.
     """
-    def query(self, messages: List[Message], tools: List[Tool]) -> tuple[str, str, List[ToolAttempt]]:
-        return (
-            "",
-            "",
-            []
-            # TODO: get the tools
-        )
+    def stream(self, messages: List[Message], tools: List[Tool]):
+        raise NotImplementedError()
 
 class OllamaDirect(BaseModel):
     def __init__(self, model: str, ollama_url: str = OLLAMA_URL, thinking: bool = False):
@@ -49,7 +59,7 @@ class OllamaDirect(BaseModel):
                 #print(f"Got tool: {tool_name} | {tool_params}")
                 tools.append({ "tool_name": tool_name, "inputs": tool_params })
             except Exception as e:
-                print(f"Error parsing tool: {e}")
+                logger.warning("Error parsing tool: %s", e)
 
         return tools
 
@@ -77,7 +87,7 @@ class OllamaDirect(BaseModel):
         prompt += '\n</tools>\n\nInvoke a tool by outputting\n<tool>\n{"tool": tool_name, "parameters": <dict of parameters>}\n</tool>'
         return prompt.strip()
 
-    def query(self, messages: List[Message], tools: List[Tool]) -> tuple[str, str, List[ToolAttempt]]:
+    def stream(self, messages: List[Message], tools: List[Tool]) -> Iterator[Done | Delta]:
         processed_messages = self.add_tool_to_system(messages, tools)
         # print("Sending...")
         # for _m in processed_messages:
@@ -86,23 +96,36 @@ class OllamaDirect(BaseModel):
         payload = {
             "model": self.model,
             "messages": processed_messages,
-            # Ollama streams NDJSON by default, which r.json() can't parse.
-            "stream": False,
+            "stream": True,
             "think": self.thinking,
         }
 
         # A cold model has to be loaded into memory first, which can take a while.
-        r = requests.post(self.ollama_url, json=payload, timeout=300)
-        r.raise_for_status()
+        message: str = ""
+        thinking: str = ""
 
-        output = r.json()
-        new_message: str = output["message"]["content"]
+        with requests.post(self.ollama_url, json=payload, timeout=300, stream=True) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line:
+                    continue
 
-        message = self.process_message(new_message)
-        tool_usage = self.process_tools(new_message)
+                line_json = json.loads(line)
 
-        return (
-            message,
-            output["message"].get("thinking"),
-            tool_usage,
-        )
+                if (err := line_json.get("error", None)) is not None:
+                    raise Exception(f"Error parsing message: {err}")
+
+                line_message = line_json.get("message", {})
+
+                if line_content := line_message.get("content", ""):
+                    message += line_content
+                    yield Delta(line_content, "content")
+
+                if line_thinking := line_message.get("thinking", ""):
+                    thinking += line_thinking
+                    yield Delta(line_thinking, "thinking")
+
+                if line_json.get("done", False):
+                    break
+
+        yield Done(self.process_message(message), thinking, self.process_tools(message))

@@ -21,3 +21,6 @@ jobs/
 
 # Experiment write-ups (local notes)
 experiments/
+
+# ive design reviews
+.ive/

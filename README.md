@@ -13,13 +13,36 @@ VERY WIP.
 This uses `ollama` to serve models,
 it does NOT use the ollama framework to abstract e.g. tool calls away.
 
+## Install
+
+From the repo root:
+
+```bash
+uv tool install --editable .   # puts `pyagi` on your PATH, running from this checkout
+uv tool update-shell           # only if uv warns that its bin directory (~/.local/bin) isn't on your PATH
+```
+
+To update:
+
+```bash
+git pull                                   # code changes apply on the next `pyagi` run, no reinstall needed
+uv tool install --editable . --reinstall   # only needed when dependencies in pyproject.toml changed
+```
+
+To uninstall:
+
+```bash
+uv tool uninstall pyagi
+rm -rf ~/.pyagi                # optional: also delete settings and logs
+```
+
 ## How to use
 
-_n.b. the default model is `deepseek-r1:14b`, so make sure your machine can handle at least that._
+_n.b. the default model is `deepseek-r1:14b`, so make sure your machine can handle at least that. Change it with `/settings`._
 
-`uv run main.py` will start an interactive agent terminal session.
+Run `pyagi` from any directory. Without installing, run `uv run pyagi` from the repo.
 
-`exit` to end the session.
+Type `/` for commands (`/settings`, `/clear`, `/compact`, `/help`, `/exit`). Settings are saved to `~/.pyagi/settings.json` and logs to `~/.pyagi/pyagi.log`.
 
 ## Evals
 

@@ -13,6 +13,7 @@ pyagi is synchronous and Harbor is async, so the agent runs in a worker thread.
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import tempfile
 import threading
@@ -23,13 +24,15 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
 from pyagi.agent.basic import BasicLoopAgent
+from pyagi.events import Message
+from pyagi.models.base import Cancelled
 from pyagi.models.ollama import OllamaDirect
 from pyagi.tools.calendar import MockCalendar
 from pyagi.tools.email import MockEmail
 from pyagi.tools.file_io import FileToolset
 from pyagi.tools.manager import ToolManager
 
-# Model calls per task before giving up (BasicLoopAgent's own backstop is 5).
+# Model calls per task before giving up.
 MAX_STEPS = 6
 
 # Container dirs the tools work on (see evals/base/Dockerfile): the user's files, and the mock services' state.
@@ -38,18 +41,15 @@ WORLD_DIR = "/var/lib/world"
 
 
 def run_task(agent: BasicLoopAgent, instruction: str, stop: threading.Event) -> str:
-    """BasicLoopAgent.run_iteration minus input(): one user turn, looping while the model calls tools."""
-    context = agent.context_manager
-    context.add({"role": "user", "content": instruction})
-    output = ""
-    for _ in range(MAX_STEPS):
-        if stop.is_set():
-            break
-        output, new_messages, call_model = agent.iteration()
-        context.add(new_messages)
-        if not call_model:
-            break
-    return output
+    """One user turn. Returns the last assistant message; stops mid-reply once `stop` is set."""
+    response = ""
+    try:
+        for event in agent.send(instruction, cancel=stop):
+            if isinstance(event, Message):
+                response = event.text
+    except Cancelled:
+        pass
+    return response
 
 
 def read_records(world_dir: Path) -> dict[str, list[dict]]:
@@ -113,9 +113,9 @@ class PyagiAgent(BaseAgent):
         user = world["user"]
 
         tools = ToolManager()
-        tools.register(FileToolset(str(app_dir)))
-        tools.register(MockCalendar(world_dir / "calendar.json", user["email"], False))
-        tools.register(MockEmail(world_dir / "mail.json", user["email"]))
+        tools.register("files", FileToolset(str(app_dir)))
+        tools.register("calendar", MockCalendar(world_dir / "calendar.json", user["email"], False))
+        tools.register("email", MockEmail(world_dir / "mail.json", user["email"]))
 
         system = (
             "You are an agent helping with personal tasks.\n\n"
@@ -124,22 +124,27 @@ class PyagiAgent(BaseAgent):
         )
         # `-m qwen3:14b` and `-m ollama/qwen3:14b` both work.
         ollama_url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-        agent = BasicLoopAgent(OllamaDirect(self._parsed_model_name, ollama_url=f"{ollama_url}/api/chat"), tools, system)
+        agent = BasicLoopAgent(OllamaDirect(self._parsed_model_name, ollama_url=f"{ollama_url}/api/chat"), tools, system, max_steps=MAX_STEPS)
 
         stop = threading.Event()
 
         def run_logged() -> str:
-            # OllamaDirect prints every request; keep that in the trial's log rather than Harbor's console.
+            # Keep agent output and pyagi logs (e.g. tool parse errors) in the trial's log rather than Harbor's console.
             with (self.logs_dir / "agent.log").open("w") as log, contextlib.redirect_stdout(log):
-                return run_task(agent, instruction, stop)
+                handler = logging.StreamHandler(log)
+                logging.getLogger("pyagi").addHandler(handler)
+                try:
+                    return run_task(agent, instruction, stop)
+                finally:
+                    logging.getLogger("pyagi").removeHandler(handler)
 
         try:
             response = await asyncio.to_thread(run_logged)
             # logs_dir is mounted at /logs/agent/ in the container, so verifiers can grade the final reply.
             (self.logs_dir / "response.txt").write_text(response)
         finally:
-            # On timeout Harbor cancels this coroutine, but the worker thread can't be cancelled. Stop it after
-            # its current model call so it doesn't keep competing with later trials for Ollama.
+            # On timeout Harbor cancels this coroutine, but the worker thread can't be cancelled. Stop it at its
+            # next streamed token so it doesn't keep competing with later trials for Ollama.
             stop.set()
             messages = agent.context_manager.messages
             (self.logs_dir / "messages.json").write_text(json.dumps(messages, indent=2))
