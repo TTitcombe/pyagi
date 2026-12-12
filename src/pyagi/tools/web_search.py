@@ -20,7 +20,7 @@ class Websearch(Toolset):
 
     @property
     def name(self) -> str:
-        return "web_search"
+        return "websearch"
 
     def search(self, search_term: str, top_n_results: int = 20) -> list[SearchResult]:
         response = self.client.search(search_term, max_results=top_n_results)

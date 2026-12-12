@@ -13,7 +13,7 @@ class FileToolset(Toolset):
 
     @property
     def name(self) -> str:
-        return "file_manager"
+        return "files"
 
     def edit_file(self, filepath: str, new_content: str, old_content: str | None = None):
         """

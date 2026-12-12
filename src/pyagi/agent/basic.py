@@ -15,9 +15,9 @@ class BaseAgent(ABC):
         self.model = model
         self.tools = tool_manager
 
-    def add_toolset(self, name: str, toolset: Toolset) -> None:
-        """Takes effect from the next model call. Replaces any toolset already added under `name`."""
-        self.tools.register(name, toolset)
+    def add_toolset(self, toolset: Toolset) -> None:
+        """Takes effect from the next model call. Replaces any toolset already added with the same `name`."""
+        self.tools.register(toolset)
 
     def remove_toolset(self, name: str) -> None:
         self.tools.remove(name)

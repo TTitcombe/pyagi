@@ -16,7 +16,8 @@ from pyagi.tools.manager import ToolManager
 from pyagi.tools.web_search import Websearch
 from pyagi.transcript import SessionMeta, Transcript
 
-# Name -> builder from settings. Enabled by the "tools.<name>" toggle, configured by "tools.<name>.*".
+# Toolset name -> builder from settings. Enabled by the "tools.<name>" toggle, configured by "tools.<name>.*".
+# Each key must equal the built toolset's `name`, since that's what it's registered and removed under.
 TOOLSETS: dict[str, Callable[[dict[str, Any]], Toolset]] = {
     "files": lambda s: FileToolset(),
     "email": lambda s: MockEmail(Path(s["tools.email.path"]).expanduser(), s["tools.email.address"]),
@@ -33,7 +34,7 @@ def build_agent(settings: dict[str, Any]) -> BasicLoopAgent:
     tools = ToolManager()
     for name, build in TOOLSETS.items():
         if settings.get(f"tools.{name}"):
-            tools.register(name, build(settings))
+            tools.register(build(settings))
     return BasicLoopAgent(build_model(settings), tools)
 
 
@@ -114,6 +115,6 @@ class Session:
         if name not in TOOLSETS:
             return
         if self.store.values[f"tools.{name}"]:
-            self.agent.add_toolset(name, TOOLSETS[name](self.store.values))  # built first, so a failure changes nothing
+            self.agent.add_toolset(TOOLSETS[name](self.store.values))  # built first, so a failure changes nothing
         else:
             self.agent.remove_toolset(name)
