@@ -14,6 +14,7 @@ from pyagi.tools.email import MockEmail
 from pyagi.tools.file_io import FileToolset
 from pyagi.tools.manager import ToolManager
 from pyagi.tools.web_search import Websearch
+from pyagi.transcript import SessionMeta, Transcript
 
 # Name -> builder from settings. Enabled by the "tools.<name>" toggle, configured by "tools.<name>.*".
 TOOLSETS: dict[str, Callable[[dict[str, Any]], Toolset]] = {
@@ -37,9 +38,40 @@ def build_agent(settings: dict[str, Any]) -> BasicLoopAgent:
 
 
 class Session:
-    def __init__(self, store: SettingsStore):
+    def __init__(self, store: SettingsStore, sessions_dir: Path | None = None):
+        """With `sessions_dir`, the conversation is saved there as it happens and can be resumed. Without it, nothing is saved."""
         self.store = store
+        self.sessions_dir = sessions_dir
         self.agent = build_agent(store.values)
+        self.transcript: Transcript | None = None
+        self.new_session()
+
+    def new_session(self) -> None:
+        """Start an empty conversation. It's only written to disk once the first message is sent."""
+        if self.sessions_dir is None:
+            self.agent.context_manager.load([], None)
+            return
+        self.transcript = Transcript.new(self.sessions_dir, model=self.store.values["model"])
+        self.agent.context_manager.load([], self.transcript)
+
+    @property
+    def name(self) -> str | None:
+        return self.transcript.meta.name if self.transcript else None
+
+    def rename(self, name: str):
+        if self.transcript:
+            self.transcript.update(name=name)
+
+    def resume(self, id: str) -> SessionMeta:
+        if self.sessions_dir is None:
+            raise RuntimeError("Sessions aren't being saved")
+        transcript = Transcript.open(self.sessions_dir, id)
+        self.agent.context_manager.load(transcript.entries(), transcript)
+        self.transcript = transcript
+        return transcript.meta
+
+    def saved_sessions(self) -> list[SessionMeta]:
+        return Transcript.list(self.sessions_dir) if self.sessions_dir else []
 
     def send(self, text: str, cancel: threading.Event | None = None) -> Iterator[Event]:
         """Blocking: makes model calls as it's iterated. UIs should consume it off their main thread.
@@ -75,6 +107,8 @@ class Session:
     def _apply(self, key: str) -> None:
         if not key.startswith("tools."):
             self.agent.model = build_model(self.store.values)
+            if key == "model" and self.transcript is not None:
+                self.transcript.update(model=self.store.values["model"])
             return
         name = key.split(".")[1]
         if name not in TOOLSETS:
