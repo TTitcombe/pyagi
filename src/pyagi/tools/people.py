@@ -201,20 +201,13 @@ class PeopleKnowledgeBase(Toolset):
     def create_contact(
         self,
         name: str,
-        fields: dict[str, Any] | None = None,
-        dates: dict[str, str] | None = None,
-        facts: list[str] | None = None,
         distinct_from_existing: bool = False,
     ) -> str:
-        fields = fields or {}
         errors = [f"name {e}" for e in [_text(name)] if e]
-        if "name" in fields:
-            errors.append("pass the name as `name`, not in `fields`")
-        errors += self._check(fields, dates or {}, facts or [], [], None)
         if errors:
             return "Nothing saved: " + "; ".join(errors)
 
-        existing = self._named(name) + [c for a in fields.get("aliases") or [] for c in self._named(a)]
+        existing = self._named(name)
         if existing and not distinct_from_existing:
             found = json.dumps([summary(c) for c in {c["id"]: c for c in existing}.values()])
             return (f"Nothing saved: these contacts already have that name or alias: {found}. If one is the same person, "
@@ -225,7 +218,7 @@ class PeopleKnowledgeBase(Toolset):
         while self._load(id) is not None:
             id = uuid.uuid4().hex[:8]
         contact = blank(id, name.strip())
-        self._apply(contact, fields, dates or {}, facts or [], [], None)
+        self._apply(contact, {}, {}, [], [], None)
         self._save(contact)
         return f"Created contact {contact['name']} with id {id}."
 
@@ -308,8 +301,7 @@ class PeopleKnowledgeBase(Toolset):
     def tool_list(self) -> list[Tool]:
         fields = ("dict, optional; any of: " + "; ".join(f"{k} ({f.description})" for k, f in FIELDS.items() if k != "name")
                   + ". Anything else worth knowing goes in facts.")
-        dates = ('dict[str, str], optional; dates worth remembering, by label, e.g. {"birthday": "--03-14", '
-                 '"wedding anniversary": "2019-06-01"}. YYYY-MM-DD, or --MM-DD if the year isn\'t known.')
+        dates = ('dict[str, str], optional; dates worth remembering, by label, that you know to be correct. YYYY-MM-DD, or --MM-DD if the year isn\'t known.')
         return [
             {
                 "tool_name": "list_contacts",
@@ -333,17 +325,13 @@ class PeopleKnowledgeBase(Toolset):
                                "first, so the same person isn't added twice.",
                 "parameters": {
                     "name": "str; their full name, as best known",
-                    "fields": fields,
-                    "dates": dates,
-                    "facts": "list[str], optional; things worth remembering about them, one per item, e.g. "
-                             "'Allergic to nuts' or 'Supports Arsenal'",
                     "distinct_from_existing": "bool, optional; true to add someone who shares a name or alias with "
                                               "an existing contact but is a different person",
                 },
             },
             {
                 "tool_name": "update_contact",
-                "description": "Change what's known about someone as you learn it. Only the changes you pass are made.",
+                "description": "Change what's known about someone as you learn it. Only the changes you pass are made. Only provide data you know to be true from conversations with the user.",
                 "parameters": {
                     "id": "str; their id, from list_contacts or fetch_contact",
                     "fields": fields.replace("dict, optional;", "dict, optional; fields to set, null to clear;")
