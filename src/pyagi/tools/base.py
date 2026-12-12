@@ -5,7 +5,21 @@ from abc import abstractmethod, ABC
 class Toolset(ABC):
     @property
     @abstractmethod
+    def name(self) -> str:
+        ...
+
+    @property
     def tools(self) -> list[Tool]:
+        t: list[Tool] = []
+        for _tool in self.tool_list:
+            _tool["tool_name"] = self.name + "." + _tool["tool_name"]
+            t.append(_tool)
+
+        return t
+
+    @property
+    @abstractmethod
+    def tool_list(self) -> list[Tool]:
         ...
 
     @property

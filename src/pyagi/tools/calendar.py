@@ -8,19 +8,6 @@ from pathlib import Path
 from pyagi.tools.base import Toolset
 from datetime import datetime
 
-#
-#   {
-#     "id": "ev-past-greenhouse",
-#     "title": "Date night",
-#     "start": "2026-09-11T19:00",
-#     "end": "2026-09-11T21:00",
-#     "attendees": [
-#       "sam.patel@mail.example"
-#     ],
-#     "location": "The Greenhouse Kitchen, Camden",
-#     "description": "Booked by email"
-#   },
-
 class CalendarEvent(TypedDict):
     id: str
     title: str
@@ -34,6 +21,9 @@ class MockCalendar(Toolset):
     """
     Mock calendar service which expects calendar data to be mounted at <...>.
     """
+    @property
+    def name(self) -> str:
+        return "calendar"
 
     def __init__(self, calendar_filepath: Path | str, user_email: str, do_create_calendar_file: bool, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -167,7 +157,7 @@ class MockCalendar(Toolset):
     #     ...
 
     @property
-    def tools(self) -> list[Tool]:
+    def tool_list(self) -> list[Tool]:
         return [
             {
                 "tool_name": "list_events",

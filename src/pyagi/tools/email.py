@@ -32,6 +32,10 @@ class MockEmail(Toolset):
         if not self.email_filepath.exists():
             self.email_filepath.write_text("[]")
 
+    @property
+    def name(self) -> str:
+        return "email"
+
     def process_emails(self) -> list[Email] | None:
         all_text = self.email_filepath.read_text()
 
@@ -105,7 +109,7 @@ class MockEmail(Toolset):
         return f"Email {id} sent to {', '.join(to)}"
 
     @property
-    def tools(self) -> list[Tool]:
+    def tool_list(self) -> list[Tool]:
         return [
             {
                 "tool_name": "list_emails",
