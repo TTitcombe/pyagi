@@ -54,6 +54,14 @@ class Session:
         self.transcript = Transcript.new(self.sessions_dir, model=self.store.values["model"])
         self.agent.context_manager.load([], self.transcript)
 
+    @property
+    def name(self) -> str | None:
+        return self.transcript.meta.name if self.transcript else None
+
+    def rename(self, name: str):
+        if self.transcript:
+            self.transcript.update(name=name)
+
     def resume(self, id: str) -> SessionMeta:
         if self.sessions_dir is None:
             raise RuntimeError("Sessions aren't being saved")

@@ -34,7 +34,7 @@ class ChatScreen(Screen):
     #status { height: 1; padding: 0 2; display: none; }
     #status LoadingIndicator { width: 6; height: 1; min-height: 1; }
     #status-text { color: $text-muted; }
-    #prompt { margin: 0 1; }
+    #prompt { margin: 0 1; border-title-align: right; border-title-color: $text-muted; }
     #hints { color: $text-muted; padding: 0 2; }
     #footer { color: $text-muted; padding: 0 2; }
     """
@@ -67,18 +67,25 @@ class ChatScreen(Screen):
 
     def refresh_header(self) -> None:
         settings = {s.key: s for s in self.session.settings()}
-        parts = ["pyagi"]
+        parts = [self.session.name or "pyagi"]
+
         if "model" in settings:
             parts.append(str(settings["model"].value))
+
         if "thinking" in settings:
             parts.append("thinking " + ("on" if settings["thinking"].value else "off"))
+
         tools = [s.label for s in settings.values() if s.group == "Tools" and s.value is True]
         if tools:
             shown = " · ".join(tools[:MAX_TOOLS_IN_HEADER])
             if len(tools) > MAX_TOOLS_IN_HEADER:
                 shown += f" + {len(tools) - MAX_TOOLS_IN_HEADER} more"
             parts.append(f"tools: {shown}")
+
         self.query_one("#header", Static).update(Text(" | ".join(parts)))
+
+    def refresh_prompt_title(self) -> None:
+        self.query_one("#prompt", Input).border_title = self.session.name or ""
 
     def on_input_changed(self, event: Input.Changed) -> None:
         value = event.value
@@ -91,11 +98,12 @@ class ChatScreen(Screen):
         if not text:
             return
         if text.startswith("/"):
-            command = COMMANDS.get(text.split()[0])
+            command_name, *command_args = text.split()[0]
+            command = COMMANDS.get(command_name)
             if command is None:
                 self.write(Static(Text(f"Unknown command {text.split()[0]}. Try /help."), classes="error"))
             else:
-                command.run(self)
+                command.run(self, " ".join(command_args))
             return
 
         self.write(Static(Text("> " + text, style="bold")))
