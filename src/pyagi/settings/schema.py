@@ -15,8 +15,7 @@ from typing import Any, Callable, ClassVar, Literal
 
 from pyagi.models.ollama import list_models
 
-DEFAULT_MODEL = "deepseek-r1:14b"
-
+DEFAULT_MODEL = "qwen:8b"
 
 @dataclass(frozen=True)
 class SettingView:

@@ -15,7 +15,7 @@ def main() -> None:
     logging.basicConfig(filename=home / "pyagi.log", level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     load_dotenv(home / ".env")
     store = SettingsStore(home / "settings.json", SETTINGS)
-    PyagiApp(Session(store)).run()
+    PyagiApp(Session(store, home / "sessions")).run()
 
 
 if __name__ == "__main__":
