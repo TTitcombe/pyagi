@@ -98,7 +98,7 @@ class ChatScreen(Screen):
         if not text:
             return
         if text.startswith("/"):
-            command_name, *command_args = text.split()[0]
+            command_name, *command_args = text.split()
             command = COMMANDS.get(command_name)
             if command is None:
                 self.write(Static(Text(f"Unknown command {text.split()[0]}. Try /help."), classes="error"))

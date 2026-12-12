@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 class SessionMeta:
     id: str
     started: str  # ISO 8601
+    updated: str # ISO 8601
     name: str | None = None
     model: str | None = None
 
@@ -22,7 +23,8 @@ class SessionMeta:
     def new(cls, model: str | None = None) -> Self:
         now = datetime.datetime.now()
         # Timestamp first so sorting ids sorts by start time; the suffix stops two sessions in one second colliding.
-        return cls(id=f"{now:%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}", started=now.isoformat(timespec="seconds"), model=model)
+        started = now.isoformat(timespec="seconds")
+        return cls(id=f"{now:%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}", started=started, updated=started, model=model)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2) + "\n"
@@ -30,7 +32,14 @@ class SessionMeta:
     @classmethod
     def from_json(cls, text: str) -> Self:
         data: dict[str, Any] = json.loads(text)
-        return cls(**{k: data.get(k) for k in ("id", "started", "name", "model")})
+
+        # healing for sessions saved before updated field.
+        if "updated" not in data:
+            now = datetime.datetime.now()
+            updated_at = now.isoformat(timespec="seconds")
+            data["updated"] = updated_at
+
+        return cls(**{k: data.get(k) for k in ("id", "started", "name", "model", "updated")})
 
 
 class Transcript:
@@ -55,7 +64,7 @@ class Transcript:
         if not root.is_dir():
             return []
         metas = [SessionMeta.from_json(p.read_text()) for p in root.glob("*/meta.json")]
-        return sorted(metas, key=lambda m: m.id, reverse=True)
+        return sorted(metas, key=lambda m: m.updated, reverse=True)
 
     @property
     def saved(self) -> bool:
@@ -63,6 +72,10 @@ class Transcript:
 
     def update(self, **changes: Any) -> None:
         """Change metadata, e.g. update(name="Trip planning"). Saved now if the session is, else with the first entry."""
+        now = datetime.datetime.now()
+        updated_at = now.isoformat(timespec="seconds")
+
+        changes["updated"] = updated_at
         self.meta = replace(self.meta, **changes)
         if self.saved:
             self._write_meta()
