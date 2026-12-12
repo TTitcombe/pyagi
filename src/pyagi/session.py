@@ -1,4 +1,5 @@
 """The interface a UI uses. Nothing here knows about terminals; the TUI is one client, a GUI could be another."""
+from pyagi.tools.people import PeopleKnowledgeBase
 import threading
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -23,6 +24,7 @@ TOOLSETS: dict[str, Callable[[dict[str, Any]], Toolset]] = {
     "email": lambda s: MockEmail(Path(s["tools.email.path"]).expanduser(), s["tools.email.address"]),
     "calendar": lambda s: MockCalendar(Path(s["tools.calendar.path"]).expanduser(), s["tools.calendar.address"], True),
     "websearch": lambda s: Websearch(),
+    "people": lambda s: PeopleKnowledgeBase(Path(s["tools.people.path"]).expanduser())
 }
 
 

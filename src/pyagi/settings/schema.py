@@ -109,4 +109,6 @@ SETTINGS: list[Setting] = [
          description="Added as an attendee to events you create"),
     Toggle("tools.websearch", "Web search", group="Tools", tab="Web search", default=False,
            description="Tavily search. Needs TAVILY_API_KEY"),
+    Toggle("tools.people", "People knowledge base", group="Tools", tab="People", default=True, description="People / contacts knowledge base"),
+    Text("tools.people.path", "People knowledge base folder", tab="People", default="~/.pyagi/people", description="Folder to store people/contacts")
 ]
