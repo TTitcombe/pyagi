@@ -23,7 +23,11 @@ MAX_TOOL_OUTPUT_CHARS = 200
 
 
 class ChatScreen(Screen):
-    BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]
+    BINDINGS = [
+        Binding("escape", "cancel", "Cancel", show=False),
+        Binding("up", "history(-1)", show=False),
+        Binding("down", "history(1)", show=False)
+    ]
     DEFAULT_CSS = """
     #header { color: $text-muted; padding: 0 1; margin-bottom: 1; }
     #transcript { padding: 0 1; }
@@ -50,6 +54,9 @@ class ChatScreen(Screen):
         self._thinking: Static | None = None
         self._thinking_text = ""
 
+        self._history_offset: int = 0
+        self._history: list[str] = []
+
     def compose(self) -> ComposeResult:
         yield Static(id="header")
         yield VerticalScroll(id="transcript")
@@ -62,8 +69,18 @@ class ChatScreen(Screen):
 
     def on_mount(self) -> None:
         self.refresh_header()
+        self.fill_history()
         self.query_one("#transcript", VerticalScroll).anchor()
         self.query_one("#prompt", Input).focus()
+
+    def fill_history(self) -> None:
+        if self.session.transcript is None:
+            return
+
+        for entry in self.session.transcript.entries():
+            if entry["kind"] != "message" or entry["message"]["role"] != "user":
+                continue
+            self._history.append(entry["message"]["content"])
 
     def refresh_header(self) -> None:
         settings = {s.key: s for s in self.session.settings()}
@@ -97,6 +114,9 @@ class ChatScreen(Screen):
         event.input.clear()
         if not text:
             return
+
+        self._history.append(text)
+
         if text.startswith("/"):
             command_name, *command_args = text.split()
             command = COMMANDS.get(command_name)
@@ -130,6 +150,17 @@ class ChatScreen(Screen):
         self._cancel = threading.Event()
         self.set_busy(True)
         self._run(job, self._cancel)
+
+    def action_history(self, step: int) -> None:
+        self._history_offset = max(min(0, self._history_offset + step), -1 * len(self._history))
+        try:
+            text = self._history[self._history_offset]
+        except IndexError:
+            return
+
+        prompt = self.query_one("#prompt", Input)
+        prompt.value = text
+        prompt.cursor_position = len(text)
 
     def action_cancel(self) -> None:
         if self._cancel is not None and not self._cancel.is_set():

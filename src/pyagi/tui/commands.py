@@ -69,6 +69,7 @@ def resume(chat: "ChatScreen", args: str = "") -> None:
         chat.note(f"Resumed {chat.session.name or session_id}.")
         chat.refresh_header()
         chat.refresh_prompt_title()
+        chat.fill_history()
     chat.app.push_screen(SessionPicker(chat.session.saved_sessions()), chosen)
 
 
