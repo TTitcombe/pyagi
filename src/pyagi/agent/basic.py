@@ -82,7 +82,8 @@ class BasicLoopAgent(BaseAgent):
                 check_cancelled(cancel)
                 yield ToolCall(attempt["tool_name"], attempt["inputs"])
                 ok, output = self.invoke(attempt)
-                self.context_manager.add({ "role": "tool", "content": output })
+                # Changed to assistant rather than 'tool' because some models don't have tool kind.
+                self.context_manager.add({ "role": "assistant", "content": f"Called {attempt['tool_name']} with {json.dumps(attempt['inputs'])}; Output: {output}" })
                 yield ToolResult(attempt["tool_name"], ok, output)
 
             if not done.tool_attempts:
