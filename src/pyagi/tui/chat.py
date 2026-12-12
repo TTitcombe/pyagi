@@ -26,7 +26,8 @@ class ChatScreen(Screen):
     BINDINGS = [
         Binding("escape", "cancel", "Cancel", show=False),
         Binding("up", "history(-1)", show=False),
-        Binding("down", "history(1)", show=False)
+        Binding("down", "history(1)", show=False),
+        Binding("tab", "tab", show=False)
     ]
     DEFAULT_CSS = """
     #header { color: $text-muted; padding: 0 1; margin-bottom: 1; }
@@ -150,6 +151,15 @@ class ChatScreen(Screen):
         self._cancel = threading.Event()
         self.set_busy(True)
         self._run(job, self._cancel)
+
+    def action_tab(self) -> None:
+        prompt = self.query_one("#prompt", Input)
+        value = prompt.value
+        matches = [] if not value.startswith("/") or " " in value else [c for c in COMMANDS.values() if c.name.startswith(value)]
+        if len(matches) == 1:
+            text = matches[0].name
+            prompt.value = text
+            prompt.cursor_position = len(text)
 
     def action_history(self, step: int) -> None:
         self._history_offset = max(min(0, self._history_offset + step), -1 * len(self._history))
