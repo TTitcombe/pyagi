@@ -11,6 +11,10 @@ class FileToolset(Toolset):
 
         self.root = Path(root) if isinstance(root, str) else Path.cwd()
 
+    @property
+    def name(self) -> str:
+        return "files"
+
     def edit_file(self, filepath: str, new_content: str, old_content: str | None = None):
         """
         Edit part of a file by appending text to the end (creates file if does not exist).
@@ -118,7 +122,7 @@ class FileToolset(Toolset):
         return f"CWD: {cwd}; contains {files}"
 
     @property
-    def tools(self) -> list[Tool]:
+    def tool_list(self) -> list[Tool]:
         return [
             {
                 "tool_name": "search_files",

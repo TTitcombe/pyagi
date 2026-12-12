@@ -16,6 +16,7 @@ from pyagi.tools.manager import ToolManager
 from pyagi.tui.app import PyagiApp
 from pyagi.tui.chat import ChatScreen
 from pyagi.tui.settings import OptionPicker, SearchSelect, SettingsScreen
+from pyagi.types import Tool
 
 
 class FakeModel(BaseModel):
@@ -32,11 +33,17 @@ class FakeModel(BaseModel):
         yield Done(message, thinking, tool_attempts)
 
     def reply(self):
-        return self.replies.pop(0) if self.replies else ("again", "", [{"tool_name": "echo", "inputs": {"x": 1}}])
+        return self.replies.pop(0) if self.replies else ("again", "", [{"tool_name": "echo.echo", "inputs": {"x": 1}}])
 
 
 class Echo(Toolset):
-    tools = [{"tool_name": "echo", "description": "", "parameters": {}}]
+    @property
+    def name(self) -> str:
+        return "echo"
+
+    @property
+    def tool_list(self) -> list[Tool]:
+        return [{"tool_name": "echo", "description": "", "parameters": {}}]
 
     @property
     def tool_mapping(self) -> dict[str, Callable]:
@@ -45,7 +52,7 @@ class Echo(Toolset):
 
 def make_agent(replies, max_steps=6) -> BasicLoopAgent:
     tools = ToolManager()
-    tools.register("echo", Echo())
+    tools.register(Echo())
     return BasicLoopAgent(FakeModel(replies), tools, max_steps=max_steps)
 
 
@@ -88,7 +95,7 @@ def test_select_view_keeps_a_saved_value_that_is_no_longer_an_option():
 
 def test_send_runs_tools_then_ends_turn():
     agent = make_agent([
-        ("let me check", "hmm", [{"tool_name": "echo", "inputs": {"x": 1}}]),
+        ("let me check", "hmm", [{"tool_name": "echo.echo", "inputs": {"x": 1}}]),
         ("done", "", []),
     ])
     got = list(agent.send("hi"))
@@ -97,8 +104,8 @@ def test_send_runs_tools_then_ends_turn():
         events.MessageDelta("let me check"),
         events.Thinking("hmm"),
         events.Message("let me check"),
-        events.ToolCall("echo", {"x": 1}),
-        events.ToolResult("echo", True, '{"x": 1}'),
+        events.ToolCall("echo.echo", {"x": 1}),
+        events.ToolResult("echo.echo", True, '{"x": 1}'),
         events.MessageDelta("done"),
         events.Message("done"),
         events.TurnEnd(),
@@ -307,7 +314,7 @@ class ToolTagModel(BaseModel):
     def __init__(self, first_text: str, first_message: str):
         super().__init__("tooltag")
         self.steps = [
-            (first_text, Done(first_message, "", [{"tool_name": "echo", "inputs": {}}])),
+            (first_text, Done(first_message, "", [{"tool_name": "echo.echo", "inputs": {}}])),
             ("ok", Done("ok", "", [])),
         ]
 

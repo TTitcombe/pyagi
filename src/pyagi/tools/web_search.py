@@ -18,13 +18,17 @@ class Websearch(Toolset):
         key = os.getenv("TAVILY_API_KEY")
         self.client = TavilyClient(key)
 
+    @property
+    def name(self) -> str:
+        return "websearch"
+
     def search(self, search_term: str, top_n_results: int = 20) -> list[SearchResult]:
         response = self.client.search(search_term, max_results=top_n_results)
 
         return response["results"]
 
     @property
-    def tools(self) -> list[Tool]:
+    def tool_list(self) -> list[Tool]:
         return [
             {
                 "tool_name": "search_web",
